@@ -1846,6 +1846,220 @@
         await renderOwnerAttendance(updatedCompany);
     };
 
+    // ── Delete Selected / All Records (Owner Settings) ──
+    let _deleteRecordsMode = 'range'; // 'range' | 'all'
+
+    function getSelectedDeleteTypes() {
+        return {
+            attendance: Boolean($('#del-type-attendance')?.checked),
+            submissions: Boolean($('#del-type-submissions')?.checked),
+            notifications: Boolean($('#del-type-notifications')?.checked)
+        };
+    }
+
+    function getDeleteDateBounds() {
+        const fromVal = $('#delete-record-from')?.value;
+        const toVal = $('#delete-record-to')?.value;
+        if (!fromVal || !toVal) return null;
+        const startObj = new Date(fromVal);
+        startObj.setHours(0, 0, 0, 0);
+        const endObj = new Date(toVal);
+        endObj.setHours(23, 59, 59, 999);
+        return { startISO: startObj.toISOString(), endISO: endObj.toISOString(), fromVal, toVal };
+    }
+
+    async function countTableForDelete(tableName, dateColumn, companyId, bounds) {
+        let q = sb.from(tableName).select('id', { count: 'exact', head: true }).eq('company_id', companyId);
+        if (_deleteRecordsMode === 'range' && bounds) {
+            q = q.gte(dateColumn, bounds.startISO).lte(dateColumn, bounds.endISO);
+        }
+        const { count, error } = await q;
+        if (error) return 0;
+        return count || 0;
+    }
+
+    async function refreshDeleteRecordsPreview() {
+        const previewEl = $('#delete-records-preview');
+        const confirmBtn = $('#btn-confirm-delete-records');
+        if (!previewEl) return;
+
+        const session = getSession();
+        if (!session || session.role !== 'owner' || !session.company_id) return;
+
+        const types = getSelectedDeleteTypes();
+        if (!types.attendance && !types.submissions && !types.notifications) {
+            previewEl.textContent = 'Select at least one record type above.';
+            if (confirmBtn) confirmBtn.disabled = true;
+            return;
+        }
+
+        let bounds = null;
+        if (_deleteRecordsMode === 'range') {
+            bounds = getDeleteDateBounds();
+            if (!bounds) {
+                previewEl.textContent = 'Please select both Date From and Date To.';
+                if (confirmBtn) confirmBtn.disabled = true;
+                return;
+            }
+            if (bounds.fromVal > bounds.toVal) {
+                previewEl.textContent = 'Date From cannot be after Date To.';
+                if (confirmBtn) confirmBtn.disabled = true;
+                return;
+            }
+        }
+
+        previewEl.textContent = 'Counting matching records…';
+        const parts = [];
+        let total = 0;
+
+        if (types.attendance) {
+            const c = await countTableForDelete('time_entries', 'clock_in', session.company_id, bounds);
+            parts.push(`${c} attendance`);
+            total += c;
+        }
+        if (types.submissions) {
+            const c = await countTableForDelete('submissions', 'created_at', session.company_id, bounds);
+            parts.push(`${c} submission`);
+            total += c;
+        }
+        if (types.notifications) {
+            const c = await countTableForDelete('notifications', 'created_at', session.company_id, bounds);
+            parts.push(`${c} notification`);
+            total += c;
+        }
+
+        previewEl.textContent = total > 0
+            ? `Found ${total} matching record(s): ${parts.join(', ')}.`
+            : 'No matching records found for this selection.';
+        if (confirmBtn) confirmBtn.disabled = (total === 0);
+    }
+
+    function setDeleteRecordsMode(mode) {
+        _deleteRecordsMode = mode;
+        const rangeBtn = $('#btn-mode-date-range');
+        const allBtn = $('#btn-mode-delete-all');
+        const rangeBox = $('#delete-date-range-fields');
+        const warnBox = $('#delete-all-warning-box');
+        const confirmBtn = $('#btn-confirm-delete-records');
+
+        if (rangeBtn) rangeBtn.classList.toggle('active', mode === 'range');
+        if (allBtn) allBtn.classList.toggle('active', mode === 'all');
+        if (rangeBox) rangeBox.style.display = mode === 'range' ? 'block' : 'none';
+        if (warnBox) warnBox.style.display = mode === 'all' ? 'block' : 'none';
+        if (confirmBtn) {
+            confirmBtn.textContent = mode === 'all' ? '⚠️ Delete All Records' : '🗑️ Delete Selected Date Records';
+        }
+        refreshDeleteRecordsPreview();
+    }
+
+    const btnOpenDeleteRecords = $('#btn-open-delete-records');
+    if (btnOpenDeleteRecords) {
+        btnOpenDeleteRecords.addEventListener('click', () => {
+            const modal = $('#modal-delete-records');
+            if (!modal) return;
+            const todayStr = new Date().toISOString().split('T')[0];
+            if ($('#delete-record-from') && !$('#delete-record-from').value) $('#delete-record-from').value = todayStr;
+            if ($('#delete-record-to') && !$('#delete-record-to').value) $('#delete-record-to').value = todayStr;
+            setDeleteRecordsMode('range');
+            modal.classList.add('open');
+        });
+    }
+
+    ['btn-close-delete-records', 'btn-cancel-delete-records'].forEach(id => {
+        const el = $('#' + id);
+        if (el) el.addEventListener('click', () => $('#modal-delete-records')?.classList.remove('open'));
+    });
+
+    const modalDeleteRecords = $('#modal-delete-records');
+    if (modalDeleteRecords) {
+        modalDeleteRecords.addEventListener('click', (e) => {
+            if (e.target === modalDeleteRecords) modalDeleteRecords.classList.remove('open');
+        });
+    }
+
+    if ($('#btn-mode-date-range')) $('#btn-mode-date-range').addEventListener('click', () => setDeleteRecordsMode('range'));
+    if ($('#btn-mode-delete-all')) $('#btn-mode-delete-all').addEventListener('click', () => setDeleteRecordsMode('all'));
+
+    ['delete-record-from', 'delete-record-to', 'del-type-attendance', 'del-type-submissions', 'del-type-notifications'].forEach(id => {
+        const el = $('#' + id);
+        if (el) el.addEventListener('change', refreshDeleteRecordsPreview);
+    });
+
+    const btnConfirmDeleteRecords = $('#btn-confirm-delete-records');
+    if (btnConfirmDeleteRecords) {
+        btnConfirmDeleteRecords.addEventListener('click', async () => {
+            const session = getSession();
+            if (!session || session.role !== 'owner' || !session.company_id) {
+                toast('Only the company owner can delete records.', 'error');
+                return;
+            }
+
+            const types = getSelectedDeleteTypes();
+            if (!types.attendance && !types.submissions && !types.notifications) {
+                toast('Please select at least one record type.', 'error');
+                return;
+            }
+
+            let bounds = null;
+            if (_deleteRecordsMode === 'range') {
+                bounds = getDeleteDateBounds();
+                if (!bounds) {
+                    toast('Please select both Date From and Date To.', 'error');
+                    return;
+                }
+                if (bounds.fromVal > bounds.toVal) {
+                    toast('Date From cannot be after Date To.', 'error');
+                    return;
+                }
+            }
+
+            const scopeText = _deleteRecordsMode === 'all'
+                ? 'ALL selected records for your entire company'
+                : `selected records from ${bounds.fromVal} to ${bounds.toVal}`;
+
+            if (!confirm(`Are you sure you want to permanently delete ${scopeText}? This cannot be undone.`)) {
+                return;
+            }
+
+            btnConfirmDeleteRecords.disabled = true;
+            btnConfirmDeleteRecords.textContent = 'Deleting…';
+
+            try {
+                const runDelete = async (tableName, dateColumn) => {
+                    let q = sb.from(tableName).delete().eq('company_id', session.company_id);
+                    if (_deleteRecordsMode === 'range' && bounds) {
+                        q = q.gte(dateColumn, bounds.startISO).lte(dateColumn, bounds.endISO);
+                    }
+                    const { error } = await q;
+                    if (error) throw error;
+                };
+
+                if (types.attendance) await runDelete('time_entries', 'clock_in');
+                if (types.submissions) await runDelete('submissions', 'created_at');
+                if (types.notifications) await runDelete('notifications', 'created_at');
+
+                $('#modal-delete-records')?.classList.remove('open');
+                toast('Selected records deleted 🗑️');
+
+                const { data: company } = await sb.from('companies').select('*').eq('id', session.company_id).single();
+                if (company) {
+                    await renderOwnerAttendance(company);
+                    await renderSalaryReport(company);
+                    await renderActiveStaffs(company);
+                    await renderOwnerSubmissions(company);
+                }
+            } catch (err) {
+                console.error('Delete records error:', err);
+                toast('Failed to delete records: ' + (err.message || 'Unknown error'), 'error');
+            } finally {
+                btnConfirmDeleteRecords.disabled = false;
+                btnConfirmDeleteRecords.textContent = _deleteRecordsMode === 'all'
+                    ? '⚠️ Delete All Records'
+                    : '🗑️ Delete Selected Date Records';
+            }
+        });
+    }
+
     // ── Owner Attendance Tab ────────────────────────────
     async function renderOwnerAttendance(company) {
         const container = $('#owner-attendance-list');

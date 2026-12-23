@@ -687,6 +687,11 @@
                             <button class="btn btn-primary" id="btn-add-branch">➕ Add</button>
                         </div>
                     </div>
+                    <div class="card glass delete-records-card">
+                        <h3>Data Management</h3>
+                        <p class="section-hint">Remove attendance, submission, or notification records by date range or clear all records.</p>
+                        <button type="button" class="btn btn-reject" id="btn-open-delete-records">🗑️ Delete Selected Records</button>
+                    </div>
                 </div>
                 <!-- Owner Tab: Notifications -->
                 <div class="tab-content" id="tab-owner-notifications">
@@ -1235,6 +1240,73 @@
 
                 <div class="modal-footer" style="padding: 12px 20px;">
                     <button class="btn btn-outline" id="btn-close-switch-company-footer" style="width: 100%;">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========== DELETE RECORDS MODAL (Owner Settings) ========== -->
+        <div class="modal-overlay" id="modal-delete-records">
+            <div class="modal-card glass" style="max-width:480px; width:92vw;">
+                <div class="modal-header">
+                    <h3>🗑️ Delete Records</h3>
+                    <button class="modal-close" id="btn-close-delete-records">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p style="font-size:13px; color:var(--text-secondary); margin-bottom:14px;">
+                        Choose which records to delete and select either a date range or all records.
+                    </p>
+
+                    <!-- Record Types -->
+                    <div class="delete-types-group">
+                        <label class="delete-type-check">
+                            <input type="checkbox" id="del-type-attendance" checked>
+                            <span>📋 Attendance Records</span>
+                        </label>
+                        <label class="delete-type-check">
+                            <input type="checkbox" id="del-type-submissions">
+                            <span>📸 Task Submissions</span>
+                        </label>
+                        <label class="delete-type-check">
+                            <input type="checkbox" id="del-type-notifications">
+                            <span>🔔 Notifications</span>
+                        </label>
+                    </div>
+
+                    <!-- Mode Selector: Date From-To vs Delete All -->
+                    <div class="delete-mode-tabs">
+                        <button type="button" class="delete-mode-btn active" id="btn-mode-date-range" data-delete-mode="range">
+                            📅 Select Date From – To
+                        </button>
+                        <button type="button" class="delete-mode-btn" id="btn-mode-delete-all" data-delete-mode="all">
+                            ⚠️ Delete All Records
+                        </button>
+                    </div>
+
+                    <!-- Date Range Inputs -->
+                    <div id="delete-date-range-fields" class="delete-range-box">
+                        <div class="input-group" style="margin-bottom:12px;">
+                            <label for="delete-record-from">Date From</label>
+                            <input type="date" id="delete-record-from" required>
+                        </div>
+                        <div class="input-group" style="margin-bottom:0;">
+                            <label for="delete-record-to">Date To</label>
+                            <input type="date" id="delete-record-to" required>
+                        </div>
+                    </div>
+
+                    <!-- Delete All Warning -->
+                    <div id="delete-all-warning-box" class="delete-all-warning" style="display:none;">
+                        <strong>⚠️ Warning: Delete All Records</strong>
+                        <p>This will permanently delete <b>all</b> selected records for your entire company across all dates. This action cannot be undone.</p>
+                    </div>
+
+                    <div id="delete-records-preview" class="delete-preview-text">
+                        Select options above to see matching records.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" id="btn-cancel-delete-records">Cancel</button>
+                    <button type="button" class="btn btn-reject" id="btn-confirm-delete-records" style="padding:10px 20px; font-size:13px;">🗑️ Delete Records</button>
                 </div>
             </div>
         </div>
